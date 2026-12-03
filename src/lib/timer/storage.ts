@@ -92,7 +92,9 @@ export async function readHistoryEntries(
 /**
  * 저장된 이력 하나. 깨져 있으면 null
  * 시간대가 없으면(시간대를 기록하기 전의 이력) 읽는 지금 이 브라우저의 시간대로 채운다.
+ * 수정 시각이 없으면(수정 시각을 기록하기 전의 이력) 끝낸 시각으로 채운다.
  * 목표나 한 일이 없으면 빈 문자열로 채운다.
+ * 다른 버전의 앱이 더한 필드는 지우지 않고 남긴다. 고쳐 쓰거나 내보낼 때도 그대로 남기기 위해서다.
  */
 export function parseHistoryEntry(value: unknown): HistoryEntry | null {
   if (
@@ -105,12 +107,16 @@ export function parseHistoryEntry(value: unknown): HistoryEntry | null {
     return null;
   }
   const base = {
+    ...value,
     id: value.id,
     startedAt: value.startedAt,
     endedAt: value.endedAt,
     timeZone:
       typeof value.timeZone === "string" ? value.timeZone : getClientTimeZone(),
     plannedMinutes: value.plannedMinutes,
+    updatedAt: isFiniteNumber(value.updatedAt)
+      ? value.updatedAt
+      : value.endedAt,
   };
 
   if (value.kind === "break") return { ...base, kind: "break" };
