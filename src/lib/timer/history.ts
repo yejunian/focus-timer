@@ -70,6 +70,11 @@ export interface BreakHistoryEntry extends HistoryEntryBase {
 
 export type HistoryEntry = FocusHistoryEntry | BreakHistoryEntry;
 
+/** 저장한 집중 이력에서 고칠 수 있는 필드. 고친 필드만 담는다. */
+export type FocusEntryPatch = Partial<
+  Pick<FocusHistoryEntry, "concentration" | "goal" | "outcome">
+>;
+
 export function isConcentration(value: unknown): value is Concentration {
   return CONCENTRATION_LEVELS.includes(value as Concentration);
 }
@@ -93,7 +98,7 @@ export function createFocusEntry(
       endedAt: pause.endedAt ?? record.endedAt,
     })),
     goal: plan.goal,
-    outcome: review.outcome.trim().slice(0, OUTCOME_MAX_LENGTH),
+    outcome: normalizeOutcome(review.outcome),
     concentration: review.concentration,
   };
 }
@@ -112,4 +117,9 @@ export function createBreakEntry(
     plannedMinutes: plan.breakMinutes,
     updatedAt: record.endedAt,
   };
+}
+
+/** 입력받은 목표 수행 결과를 저장할 모양으로 다듬는다. */
+export function normalizeOutcome(outcome: string): string {
+  return outcome.trim().slice(0, OUTCOME_MAX_LENGTH);
 }

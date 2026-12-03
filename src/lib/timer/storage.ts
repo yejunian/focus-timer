@@ -13,6 +13,7 @@ import {
 import {
   isConcentration,
   type ClosedPause,
+  type FocusEntryPatch,
   type HistoryEntry,
 } from "./history.js";
 import {
@@ -87,6 +88,43 @@ export async function readHistoryEntries(
     if (entry) entries.push(entry);
   }
   return entries;
+}
+
+/**
+ * 이력을 고치고 지운다. 한 트랜잭션으로 처리하므로 모두 반영하거나 하나도 반영하지 않는다.
+ * 고칠 때는 저장된 값을 다시 읽어 `patches`의 필드와 수정 시각만 덮어쓴다.
+ * 저장된 이력이 없거나 깨졌거나 집중 이력이 아니면 고치지 않는다.
+ *
+ * 기록 화면만 이력을 고치고, 타이머 화면은 이력을 다시 읽지 않으므로 다른 탭에 알리지 않는다.
+ */
+export async function updateHistoryEntries(
+  db: IDBDatabase,
+  patches: ReadonlyMap<string, FocusEntryPatch>,
+  deletions: Iterable<string>,
+  updatedAt: number,
+): Promise<void> {
+  const transaction = db.transaction(HISTORY_STORE, "readwrite");
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(HISTORY_STORE);
+  try {
+    for (const [id, patch] of patches) {
+      const request = store.get(id);
+      // 트랜잭션이 끝나지 않도록 읽기가 끝난 콜백 안에서 바로 쓴다.
+      // 여기서 예외가 나면 트랜잭션이 취소된다.
+      request.onsuccess = () => {
+        const value: unknown = request.result;
+        if (parseHistoryEntry(value)?.kind !== "focus") return;
+        // 읽을 때 채운 기본값(시간대 등)은 저장하지 않도록 저장된 값에 덮어쓴다.
+        store.put({ ...(value as object), ...patch, updatedAt });
+      };
+    }
+    for (const id of deletions) store.delete(id);
+  } catch (error) {
+    done.catch(() => {});
+    transaction.abort();
+    throw error;
+  }
+  await done;
 }
 
 /**
