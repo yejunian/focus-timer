@@ -5,6 +5,7 @@
   import { resolve } from "$app/paths";
   import DayStartSelect from "#lib/components/history/day-start-select.svelte";
   import DayView from "#lib/components/history/day-view.svelte";
+  import HistoryTransfer from "#lib/components/history/history-transfer.svelte";
   import LeaveEditDialog from "#lib/components/history/leave-edit-dialog.svelte";
   import WeeksView from "#lib/components/history/weeks-view.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -95,12 +96,16 @@
     </Tabs.Content>
   </Tabs.Root>
 
-  <footer class="mt-auto border-t pt-6 short:pt-4">
+  <!-- 편집하는 동안에는 날짜가 바뀌거나 기록이 새로 들어오지 않도록 설정과 가져오기를 잠근다. -->
+  <footer
+    class="mt-auto flex flex-col gap-6 border-t pt-6 short:gap-4 short:pt-4"
+  >
     <DayStartSelect
       value={viewer.dayStartHour}
       disabled={viewer.editing}
       onValueChange={(hour) => viewer.setDayStartHour(hour)}
     />
+    <HistoryTransfer {viewer} disabled={viewer.editing} />
   </footer>
 </main>
 

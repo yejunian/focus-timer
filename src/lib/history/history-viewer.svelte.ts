@@ -3,11 +3,15 @@ import {
   normalizeOutcome,
   type Concentration,
   type FocusEntryPatch,
+  type HistoryEntry,
 } from "#lib/timer/history.js";
 import { GOAL_MAX_LENGTH } from "#lib/timer/model.js";
 import {
+  mergeHistoryEntries,
+  readAllHistoryEntries,
   readHistoryEntries,
   updateHistoryEntries,
+  type MergeResult,
 } from "#lib/timer/storage.js";
 import {
   DAYS_PER_WEEK,
@@ -31,6 +35,11 @@ import {
   type DayRow,
   type WeekRow,
 } from "./stats.js";
+import {
+  createExportFile,
+  parseImportFile,
+  type ExportFile,
+} from "./transfer.js";
 
 /** 4주 보기에서 한 번에 보여 주는 주 수 */
 export const WEEK_COUNT = 4;
@@ -62,6 +71,22 @@ interface EditState {
   /** 삭제하기로 한 세션의 id. 저장할 때 지운다. */
   deleted: ReadonlySet<string>;
 }
+
+/** 기록 파일을 가져온 결과 */
+export type ImportResult =
+  | ({
+      ok: true;
+      /** 파일에서 깨져서 건너뛴 이력 수 */
+      invalid: number;
+    } & MergeResult)
+  | {
+      ok: false;
+      /**
+       * format: 이 앱의 기록 파일이 아님, version: 더 새로운 앱이 내보낸 파일,
+       * storage: 저장하지 못함, unavailable: 이 브라우저에서 IndexedDB를 쓸 수 없음
+       */
+      reason: "format" | "version" | "storage" | "unavailable";
+    };
 
 /**
  * 기록 페이지의 상태. 일간 보기와 4주 보기에 보여 줄 이력을 함께 들고 있다.
@@ -374,6 +399,47 @@ export class HistoryViewer {
     this.#saving = false;
     void this.#showWeeks(this.#targetWeeksStart);
     return true;
+  }
+
+  // ---------- 내보내기, 가져오기 ----------
+
+  /** 저장된 이력 전체를 담은 기록 파일을 만든다. 읽지 못하면 null이다. */
+  async exportHistory(): Promise<ExportFile | null> {
+    let entries: HistoryEntry[] = [];
+    if (this.#db) {
+      try {
+        entries = await readAllHistoryEntries(this.#db);
+      } catch {
+        return null;
+      }
+    }
+    return createExportFile(entries, Date.now());
+  }
+
+  /**
+   * 기록 파일의 이력을 저장된 이력과 합친다. 화면은 편집하는 동안 가져오기를 막는다.
+   * 사용자가 조작한 때이므로 보고 있는 날짜와 4주의 이력을 다시 읽는다.
+   */
+  async importHistory(text: string): Promise<ImportResult> {
+    const parsed = parseImportFile(text);
+    if (!parsed.ok) return parsed;
+    if (!this.#db) return { ok: false, reason: "unavailable" };
+
+    let merged: MergeResult;
+    try {
+      merged = await mergeHistoryEntries(this.#db, parsed.entries);
+    } catch {
+      return { ok: false, reason: "storage" };
+    }
+    // 읽는 동안 편집을 시작했으면 다시 읽지 않는다. 편집을 마치면 그때 다시 읽는다.
+    if (!this.editing) {
+      this.#updateToday();
+      await Promise.all([
+        this.showDay(this.#targetDay),
+        this.#showWeeks(this.#targetWeeksStart),
+      ]);
+    }
+    return { ok: true, invalid: parsed.invalid, ...merged };
   }
 
   async #showWeeks(start: DayNumber): Promise<void> {

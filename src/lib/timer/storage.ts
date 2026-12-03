@@ -90,6 +90,79 @@ export async function readHistoryEntries(
   return entries;
 }
 
+/** 저장된 이력을 모두 시작 시각 순으로 읽는다. 깨진 이력은 빼고 돌려준다. 읽지 못하면 거부한다. */
+export async function readAllHistoryEntries(
+  db: IDBDatabase,
+): Promise<HistoryEntry[]> {
+  const transaction = db.transaction(HISTORY_STORE, "readonly");
+  const values = await requestResult(
+    transaction
+      .objectStore(HISTORY_STORE)
+      .index(HISTORY_STARTED_AT_INDEX)
+      .getAll(),
+  );
+  const entries: HistoryEntry[] = [];
+  for (const value of values) {
+    const entry = parseHistoryEntry(value);
+    if (entry) entries.push(entry);
+  }
+  return entries;
+}
+
+/** 가져온 이력을 합친 결과. 세션 수다. */
+export interface MergeResult {
+  /** 새로 더한 이력 */
+  added: number;
+  /** 가져온 쪽이 더 나중에 고친 것이라 바꾼 이력 */
+  replaced: number;
+  /** 저장된 쪽이 더 나중에 고쳤거나 수정 시각이 같아 그대로 둔 이력 */
+  kept: number;
+}
+
+/**
+ * 가져온 이력을 저장된 이력과 합친다. 한 트랜잭션으로 처리하므로 모두 반영하거나 하나도 반영하지 않는다.
+ * id가 같으면 같은 세션으로 보고 수정 시각이 더 나중인 쪽을 남긴다. 수정 시각마저 같으면 저장된 것을 남긴다.
+ * 저장된 이력이 깨져 있으면 가져온 것으로 바꾼다.
+ * `entries`의 id는 서로 겹치지 않아야 한다.
+ */
+export async function mergeHistoryEntries(
+  db: IDBDatabase,
+  entries: readonly HistoryEntry[],
+): Promise<MergeResult> {
+  const result: MergeResult = { added: 0, replaced: 0, kept: 0 };
+  const transaction = db.transaction(HISTORY_STORE, "readwrite");
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(HISTORY_STORE);
+  try {
+    for (const entry of entries) {
+      const request = store.get(entry.id);
+      // 트랜잭션이 끝나지 않도록 읽기가 끝난 콜백 안에서 바로 쓴다.
+      // 여기서 예외가 나면 트랜잭션이 취소된다.
+      request.onsuccess = () => {
+        const value: unknown = request.result;
+        if (value === undefined) {
+          store.put(entry);
+          result.added += 1;
+          return;
+        }
+        const stored = parseHistoryEntry(value);
+        if (stored && stored.updatedAt >= entry.updatedAt) {
+          result.kept += 1;
+          return;
+        }
+        store.put(entry);
+        result.replaced += 1;
+      };
+    }
+  } catch (error) {
+    done.catch(() => {});
+    transaction.abort();
+    throw error;
+  }
+  await done;
+  return result;
+}
+
 /**
  * 이력을 고치고 지운다. 한 트랜잭션으로 처리하므로 모두 반영하거나 하나도 반영하지 않는다.
  * 고칠 때는 저장된 값을 다시 읽어 `patches`의 필드와 수정 시각만 덮어쓴다.
