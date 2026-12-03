@@ -245,14 +245,16 @@ function createSessionStart(): SessionStart {
   };
 }
 
-/**
- * 무작위 UUID(v4)를 만든다.
- * `crypto.randomUUID()`는 HTTPS나 localhost에서만 쓸 수 있으므로,
- * 같은 네트워크의 휴대폰에서 http로 개발 서버를 열 때도 동작하도록 직접 만든다.
- */
+/** 시간순으로 정렬되는 UUID(v7)를 만든다. */
 function createId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  // 비트 연산은 32비트로 잘리므로 48비트 시각은 나눗셈으로 바이트를 뽑는다.
+  let timestamp = Date.now();
+  for (let i = 5; i >= 0; i -= 1) {
+    bytes[i] = timestamp % 256;
+    timestamp = Math.floor(timestamp / 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x70;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (byte) =>
     byte.toString(16).padStart(2, "0"),

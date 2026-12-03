@@ -76,7 +76,7 @@ src/
 - `TimerState = { plan, active }`. `plan`은 대기 화면의 계획(항상 하나 이상)이고, `active`는 진행 중인 계획으로 `null`이면 대기 상태다.
   - `active.sessions`는 시작할 때 `plan`을 복사한 것이라, 진행 중에 고쳐도 `plan`은 바뀌지 않는다.
   - 끝난 집중/휴식은 `active.finished`에 시간순으로 쌓고, 진행 중인 것은 `active.current`에 둔다.
-- 계획한 세션의 `id`는 목록 안에서만 겹치지 않는 정수다. `SessionRecord`의 `id`는 UUID이고 이력에도 그대로 남는다. `crypto.randomUUID()`는 http로 연 개발 서버에서 쓸 수 없어 `getRandomValues`로 만든다.
+- 계획한 세션의 `id`는 목록 안에서만 겹치지 않는 정수다. `SessionRecord`의 `id`는 UUID v7이고 이력에도 그대로 남는다. 외부 라이브러리 없이 `getRandomValues`로 만든다.
 - 시각은 `Date.now()` 밀리초로 기록하고, 진행 시간은 `(endedAt ?? now) - startedAt - 일시정지 합`으로 계산한다. 그래서 새로고침해도 같다.
 - `SessionRecord`는 시작할 때 클라이언트의 IANA 시간대 이름(`timeZone`)을 기록한다. 이력은 세션을 끝낼 때 만들므로, 시작 시점의 시간대를 남기려면 진행 중인 기록에 있어야 한다. 새 세션의 id와 시간대는 `SessionStart`로 묶어 전이 함수에 넘긴다.
 - 전이 함수는 순수 함수이고, 할 수 없는 전이는 같은 객체를 돌려준다. 집중/휴식을 끝내는 전이(`finishFocus`, `startNextFocus`, `completePlan`)는 `{ state, entry }`를 돌려준다. `quitPlan`은 진행 중인 것을 이력에 남기지 않는다.
