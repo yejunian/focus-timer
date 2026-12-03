@@ -5,10 +5,11 @@
 
   interface Props {
     value: number;
+    disabled?: boolean;
     onValueChange: (hour: number) => void;
   }
 
-  let { value, onValueChange }: Props = $props();
+  let { value, disabled, onValueChange }: Props = $props();
 
   function formatHour(hour: number): string {
     return hour === 0 ? "자정" : `오전 ${hour}시`;
@@ -29,6 +30,7 @@
   </div>
   <Select.Root
     type="single"
+    {disabled}
     bind:value={() => String(value), (next) => onValueChange(Number(next))}
   >
     <Select.Trigger

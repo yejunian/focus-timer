@@ -1,5 +1,7 @@
 // 끝난 집중/휴식 세션 하나의 이력.
-// IndexedDB의 history 저장소에 세션마다 하나씩 쌓고, 저장한 뒤에는 고치지 않는다.
+// IndexedDB의 history 저장소에 세션마다 하나씩 쌓는다.
+// 저장한 뒤에는 기록 화면에서 집중도, 목표, 결과만 고치거나 이력을 통째로 지울 수 있다.
+// 진행 시간에 관한 필드(시각, 일시정지, 설정한 시간)는 고치지 않는다.
 //
 // 배포한 뒤에는 이미 저장된 이력을 그대로 읽을 수 있어야 한다.
 // 필드를 지우거나 이름, 뜻, 단위를 바꾸지 말고, 필요하면 새 필드를 더한다.
@@ -43,6 +45,12 @@ interface HistoryEntryBase {
   timeZone: string;
   /** 원래 목표로 정한 시간(분) */
   plannedMinutes: number;
+  /**
+   * 마지막으로 고친 시각 (Unix epoch 밀리초). 처음 저장할 때는 `endedAt`과 같다.
+   * 가져온 기록과 id가 겹치면 이 값이 더 큰 쪽을 남긴다.
+   * 이 필드를 더하기 전의 이력에는 없으므로, 읽을 때 `endedAt`으로 채운다.
+   */
+  updatedAt: number;
 }
 
 export interface FocusHistoryEntry extends HistoryEntryBase {
@@ -62,6 +70,11 @@ export interface BreakHistoryEntry extends HistoryEntryBase {
 
 export type HistoryEntry = FocusHistoryEntry | BreakHistoryEntry;
 
+/** 저장한 집중 이력에서 고칠 수 있는 필드. 고친 필드만 담는다. */
+export type FocusEntryPatch = Partial<
+  Pick<FocusHistoryEntry, "concentration" | "goal" | "outcome">
+>;
+
 export function isConcentration(value: unknown): value is Concentration {
   return CONCENTRATION_LEVELS.includes(value as Concentration);
 }
@@ -79,12 +92,13 @@ export function createFocusEntry(
     endedAt: record.endedAt,
     timeZone: record.timeZone,
     plannedMinutes: plan.focusMinutes,
+    updatedAt: record.endedAt,
     pauses: record.pauses.map((pause) => ({
       startedAt: pause.startedAt,
       endedAt: pause.endedAt ?? record.endedAt,
     })),
     goal: plan.goal,
-    outcome: review.outcome.trim().slice(0, OUTCOME_MAX_LENGTH),
+    outcome: normalizeOutcome(review.outcome),
     concentration: review.concentration,
   };
 }
@@ -101,5 +115,11 @@ export function createBreakEntry(
     endedAt: record.endedAt,
     timeZone: record.timeZone,
     plannedMinutes: plan.breakMinutes,
+    updatedAt: record.endedAt,
   };
+}
+
+/** 입력받은 목표 수행 결과를 저장할 모양으로 다듬는다. */
+export function normalizeOutcome(outcome: string): string {
+  return outcome.trim().slice(0, OUTCOME_MAX_LENGTH);
 }

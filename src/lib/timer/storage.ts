@@ -13,6 +13,7 @@ import {
 import {
   isConcentration,
   type ClosedPause,
+  type FocusEntryPatch,
   type HistoryEntry,
 } from "./history.js";
 import {
@@ -89,10 +90,122 @@ export async function readHistoryEntries(
   return entries;
 }
 
+/** 저장된 이력을 모두 시작 시각 순으로 읽는다. 깨진 이력은 빼고 돌려준다. 읽지 못하면 거부한다. */
+export async function readAllHistoryEntries(
+  db: IDBDatabase,
+): Promise<HistoryEntry[]> {
+  const transaction = db.transaction(HISTORY_STORE, "readonly");
+  const values = await requestResult(
+    transaction
+      .objectStore(HISTORY_STORE)
+      .index(HISTORY_STARTED_AT_INDEX)
+      .getAll(),
+  );
+  const entries: HistoryEntry[] = [];
+  for (const value of values) {
+    const entry = parseHistoryEntry(value);
+    if (entry) entries.push(entry);
+  }
+  return entries;
+}
+
+/** 가져온 이력을 합친 결과. 세션 수다. */
+export interface MergeResult {
+  /** 새로 더한 이력 */
+  added: number;
+  /** 가져온 쪽이 더 나중에 고친 것이라 바꾼 이력 */
+  replaced: number;
+  /** 저장된 쪽이 더 나중에 고쳤거나 수정 시각이 같아 그대로 둔 이력 */
+  kept: number;
+}
+
+/**
+ * 가져온 이력을 저장된 이력과 합친다. 한 트랜잭션으로 처리하므로 모두 반영하거나 하나도 반영하지 않는다.
+ * id가 같으면 같은 세션으로 보고 수정 시각이 더 나중인 쪽을 남긴다. 수정 시각마저 같으면 저장된 것을 남긴다.
+ * 저장된 이력이 깨져 있으면 가져온 것으로 바꾼다.
+ * `entries`의 id는 서로 겹치지 않아야 한다.
+ */
+export async function mergeHistoryEntries(
+  db: IDBDatabase,
+  entries: readonly HistoryEntry[],
+): Promise<MergeResult> {
+  const result: MergeResult = { added: 0, replaced: 0, kept: 0 };
+  const transaction = db.transaction(HISTORY_STORE, "readwrite");
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(HISTORY_STORE);
+  try {
+    for (const entry of entries) {
+      const request = store.get(entry.id);
+      // 트랜잭션이 끝나지 않도록 읽기가 끝난 콜백 안에서 바로 쓴다.
+      // 여기서 예외가 나면 트랜잭션이 취소된다.
+      request.onsuccess = () => {
+        const value: unknown = request.result;
+        if (value === undefined) {
+          store.put(entry);
+          result.added += 1;
+          return;
+        }
+        const stored = parseHistoryEntry(value);
+        if (stored && stored.updatedAt >= entry.updatedAt) {
+          result.kept += 1;
+          return;
+        }
+        store.put(entry);
+        result.replaced += 1;
+      };
+    }
+  } catch (error) {
+    done.catch(() => {});
+    transaction.abort();
+    throw error;
+  }
+  await done;
+  return result;
+}
+
+/**
+ * 이력을 고치고 지운다. 한 트랜잭션으로 처리하므로 모두 반영하거나 하나도 반영하지 않는다.
+ * 고칠 때는 저장된 값을 다시 읽어 `patches`의 필드와 수정 시각만 덮어쓴다.
+ * 저장된 이력이 없거나 깨졌거나 집중 이력이 아니면 고치지 않는다.
+ *
+ * 기록 화면만 이력을 고치고, 타이머 화면은 이력을 다시 읽지 않으므로 다른 탭에 알리지 않는다.
+ */
+export async function updateHistoryEntries(
+  db: IDBDatabase,
+  patches: ReadonlyMap<string, FocusEntryPatch>,
+  deletions: Iterable<string>,
+  updatedAt: number,
+): Promise<void> {
+  const transaction = db.transaction(HISTORY_STORE, "readwrite");
+  const done = transactionDone(transaction);
+  const store = transaction.objectStore(HISTORY_STORE);
+  try {
+    for (const [id, patch] of patches) {
+      const request = store.get(id);
+      // 트랜잭션이 끝나지 않도록 읽기가 끝난 콜백 안에서 바로 쓴다.
+      // 여기서 예외가 나면 트랜잭션이 취소된다.
+      request.onsuccess = () => {
+        const value: unknown = request.result;
+        if (parseHistoryEntry(value)?.kind !== "focus") return;
+        // 읽을 때 채운 기본값(시간대 등)은 저장하지 않도록 저장된 값에 덮어쓴다.
+        store.put({ ...(value as object), ...patch, updatedAt });
+      };
+    }
+    for (const id of deletions) store.delete(id);
+  } catch (error) {
+    done.catch(() => {});
+    transaction.abort();
+    throw error;
+  }
+  await done;
+}
+
 /**
  * 저장된 이력 하나. 깨져 있으면 null
  * 시간대가 없으면(시간대를 기록하기 전의 이력) 읽는 지금 이 브라우저의 시간대로 채운다.
+ * 수정 시각이 없으면(수정 시각을 기록하기 전의 이력) 끝낸 시각으로 채운다.
  * 목표나 한 일이 없으면 빈 문자열로 채운다.
+ * 다른 버전의 앱이 더한 필드는 지우지 않고 남긴다. 고쳐 쓰거나 내보낼 때도 그대로 남기기 위해서다.
  */
 export function parseHistoryEntry(value: unknown): HistoryEntry | null {
   if (
@@ -105,12 +218,16 @@ export function parseHistoryEntry(value: unknown): HistoryEntry | null {
     return null;
   }
   const base = {
+    ...value,
     id: value.id,
     startedAt: value.startedAt,
     endedAt: value.endedAt,
     timeZone:
       typeof value.timeZone === "string" ? value.timeZone : getClientTimeZone(),
     plannedMinutes: value.plannedMinutes,
+    updatedAt: isFiniteNumber(value.updatedAt)
+      ? value.updatedAt
+      : value.endedAt,
   };
 
   if (value.kind === "break") return { ...base, kind: "break" };
