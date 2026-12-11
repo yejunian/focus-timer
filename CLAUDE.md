@@ -1,6 +1,7 @@
 # CLAUDE.md
 
 이 저장소에서 작업하는 LLM 에이전트가 새 세션에서도 알고 있어야 할 내용이다.
+코드를 통해서 알기 어려운 내용 위주로 이 파일에 기록한다.
 코드나 결정 사항이 바뀌면 이 파일도 함께 고친다. 작업 중에는 그 작업의 명세를 길게 적어 두어도 되지만, 작업을 끝낼 때는 장황하지 않고 명료하게 다듬는다. 코드를 읽으면 알 수 있는 세부 사항은 빼고 결정과 그 이유를 남긴다.
 
 ## 프로젝트 개요
@@ -65,6 +66,7 @@
 ## 렌더링과 빌드
 
 - 링크는 `$app/paths`의 `resolve("/history")`로 만들어 base 경로를 붙인다.
+- 웹 폰트는 프로덕션 빌드에서만 불러온다(`hooks.server.ts`).
 - `app.html`은 링크에 마우스를 올리면 코드만 미리 받는다(`data-sveltekit-preload-code`). 데이터까지 미리 읽으면 그 순간의 IndexedDB로 load가 실행되고 SvelteKit이 그 결과를 계속 들고 있어서, 클릭할 때 오래된 `FocusTimer`나 이력이 쓰인다.
 
 ## 스타일 규칙
@@ -74,7 +76,6 @@
 - 한국어 문장에는 `break-keep`, 숫자에는 `tabular-nums`를 쓴다.
 - Progress 막대 색은 부모에서 `*:data-[slot=progress-indicator]:bg-...`로 바꾼다.
 - 표는 `<table>` 대신 flexbox와 ARIA 표 역할로 그린다(사용자 지시). 화면 크기에 따라 한 행을 여러 줄로 나누기 쉽다. 줄을 나누는 묶음은 `role="none"`으로 두고 넓은 화면에서 `sm:contents`로 푼다.
-- `layout.css`의 Pretendard 폰트 import는 사용자가 주석 처리한 것이다. 배포 워크플로(GitHub Actions)를 작성하기 전까지는 건드리지 않는다.
 
 ## 코딩 규칙
 
