@@ -201,7 +201,7 @@ src/
 
 ## 코딩 규칙
 
-- 들여쓰기는 공백 2칸이다. Prettier(svelte, tailwindcss 플러그인)가 클래스 순서도 정렬한다.
+- 서식은 Prettier 설정(`prettier.config.js`)을 따른다.
 - 파일 이름은 kebab-case. 앱 컴포넌트는 `src/lib/components/<기능>/`, 로직은 `src/lib/<기능>/`에 둔다.
 - `src/lib/components/ui/`는 shadcn-svelte CLI가 생성한 그대로 두고 수정하지 않는다(prettier 대상에서도 제외). 모양은 사용하는 쪽에서 조합과 `class`로 맞춘다.
 - 화면 컴포넌트에는 `timer`(기록 페이지는 `viewer`) 객체를 prop으로 넘기고, 컴포넌트는 그 메서드를 호출한다.
