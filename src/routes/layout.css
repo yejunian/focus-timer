@@ -1,7 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn-svelte/tailwind.css";
-/*@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");*/
 
 @custom-variant dark (&:is(.dark *));
 /* 가로로 돌린 휴대폰처럼 높이가 낮은 화면 */
@@ -83,7 +82,10 @@
 }
 
 @theme inline {
-  --font-sans: "Pretendard Variable", sans-serif;
+  --font-sans:
+    "Pretendard Variable", -apple-system, BlinkMacSystemFont, system-ui, Roboto,
+    "Helvetica Neue", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic",
+    sans-serif;
   --color-session-focus: var(--session-focus);
   --color-session-break: var(--session-break);
   --color-session-overtime: var(--session-overtime);
